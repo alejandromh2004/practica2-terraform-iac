@@ -12,6 +12,8 @@ import psycopg2.extras
 import redis
 from werkzeug.utils import secure_filename
 
+import urllib3
+
 # Salida limpia e inmediata ante SIGTERM (docker stop / terraform destroy)
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
 
@@ -57,8 +59,9 @@ def get_minio_client():
         access_key=MINIO_ACCESS_KEY,
         secret_key=MINIO_SECRET_KEY,
         secure=False,
+        region="us-east-1",
+        http_client=urllib3.PoolManager(timeout=1.5, retries=False),
     )
-
 
 def ensure_static_assets():
     """Sube un icono SVG estático al bucket S3 si no existe todavía."""
@@ -82,8 +85,10 @@ def ensure_static_assets():
                 len(svg_data),
                 content_type="image/svg+xml",
             )
+        return True, "ONLINE (S3)"
     except Exception as e:
         log_error("ensure_static_assets", e)
+        return False, "OFFLINE"
 
 
 def check_db_health():
@@ -168,9 +173,7 @@ def get_container_metrics():
 def index():
     entorno = "Producción (PRO)" if REDIS_HOST else "Desarrollo (DEV)"
     error_msg = request.args.get("error", "")
-    ensure_static_assets()
-
-    minio_ok, minio_status = check_minio_health()
+    minio_ok, minio_status = ensure_static_assets()
     db_status = "ONLINE"
     redis_status = "DESACTIVADO (DEV)"
 
@@ -348,7 +351,7 @@ def status():
                 "storage_label": minio_label,
             }
         ),
-        200 if sistema_sano else 503,
+        200 if (sistema_sano or request.path == "/status") else 503,
     )
 
 

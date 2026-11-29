@@ -19,6 +19,15 @@ groups:
           summary: "Base de datos o Redis caído en PRO"
           description: "pro-postgres o pro-redis ha dejado de responder."
 
+      - alert: AlmacenamientoS3Caido
+        expr: absent(time() - container_last_seen{name="pro-s3-storage"} < 15)
+        for: 10s
+        labels:
+          severity: critical
+        annotations:
+          summary: "Almacenamiento S3 (SeaweedFS) caído en PRO"
+          description: "El contenedor pro-s3-storage ha dejado de responder."
+
       - alert: AltoConsumoMemoria
         expr: (container_memory_usage_bytes{name=~"pro-.*"} / 1024 / 1024) > 300
         for: 15s
