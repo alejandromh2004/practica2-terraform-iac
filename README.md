@@ -413,7 +413,7 @@ Prometheus evalúa estas reglas cada `5s` y envía las alertas activas (`FIRING`
 ### 7.2 Paso 1 — Clonar el repositorio y configurar secretos
 
 ```bash
-git clone <URL_DEL_REPOSITORIO_GITHUB>
+git clone https://github.com/alejandromh2004/practica2-terraform-iac.git
 cd practica2-terraform
 ```
 
