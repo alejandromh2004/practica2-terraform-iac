@@ -57,6 +57,17 @@ resource "docker_container" "app_replicas" {
   networks_advanced {
     name = var.network_name
   }
+
+  # Sonda de salud nativa: llama cada 10s al endpoint /health de Flask.
+  # Usamos Python en lugar de curl porque python:3.11-slim no trae curl instalado;
+  # si /health devuelve HTTP 503 (BD, Redis o S3 caídos), urllib lanza excepción y
+  # Docker marca el contenedor como 'unhealthy'.
+  healthcheck {
+    test     = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=2)"]
+    interval = "10s"
+    timeout  = "3s"
+    retries  = 3
+  }
 }
 
 # 3. Imagen oficial de Nginx para el balanceador de carga
