@@ -1,5 +1,15 @@
+# ==============================================================================
+# ARCHIVO RAÍZ (ORQUESTADOR PRINCIPAL) — terraform/main.tf
+# ==============================================================================
+# Terraform solo lee directamente los archivos .tf de esta carpeta raíz.
+# Aquí no creamos contenedores directamente: conectamos los 5 módulos
+# reutilizables pasándoles los valores del entorno activo (dev o pro).
+
 terraform {
   required_version = ">= 1.0.0"
+
+  # Declaramos el provider de Docker (es de terceros, por eso indicamos source;
+  # sin esto Terraform buscaría erróneamente hashicorp/docker).
   required_providers {
     docker = {
       source  = "kreuzwerker/docker"
@@ -8,30 +18,33 @@ terraform {
   }
 }
 
+# Inicializa el cliente Docker usando el socket local (/var/run/docker.sock)
 provider "docker" {}
 
+# Variables locales calculadas: capturamos el nombre del workspace activo ("dev" o "pro")
+# para usarlo como prefijo en todos los recursos y evitar colisiones entre entornos.
 locals {
   env = terraform.workspace
 }
 
-# 1. Módulo de Red aislada por entorno
+# 1. Red privada aislada exclusiva para cada entorno (pokedex_dev_net / pokedex_pro_net)
 module "net" {
   source      = "./modules/network"
   environment = local.env
 }
 
-# 2. Módulo de Base de Datos (PostgreSQL) y Caché (Redis en PRO)
+# 2. Capa de datos: PostgreSQL (siempre) + Redis (condicional: true en PRO, false en DEV)
 module "db" {
   source       = "./modules/database"
   environment  = local.env
-  network_name = module.net.network_name
+  network_name = module.net.network_name # Dependencia implícita: espera a que exista la red
   db_name      = var.db_name
   db_user      = var.db_user
   db_password  = var.db_password
   enable_redis = var.enable_redis
 }
 
-# 3. Módulo de Almacenamiento de Objetos compatible con AWS S3 (SeaweedFS)
+# 3. Almacenamiento de objetos compatible con AWS S3 (SeaweedFS) para archivos estáticos
 module "storage" {
   source         = "./modules/storage"
   environment    = local.env
@@ -43,7 +56,7 @@ module "storage" {
   bucket_name    = var.bucket_name
 }
 
-# 4. Módulo Web (Réplicas Flask + Balanceador Round-Robin Nginx)
+# 4. Capa web: N réplicas Flask stateless + Balanceador de carga dinámico Nginx
 module "webapp" {
   source        = "./modules/webapp"
   environment   = local.env
@@ -51,22 +64,23 @@ module "webapp" {
   app_replicas  = var.app_replicas
   external_port = var.external_port
 
-  db_host     = "${local.env}-postgres"
+  # Conectamos directamente los outputs de 'db' y 'storage': así Terraform deduce
+  # solo el orden de creación (grafo de dependencias) sin necesitar depends_on manual.
+  db_host     = module.db.db_host
   db_name     = var.db_name
   db_user     = var.db_user
   db_password = var.db_password
-  redis_host  = var.enable_redis ? "${local.env}-redis" : null
+  redis_host  = module.db.redis_host
 
   minio_endpoint   = module.storage.minio_endpoint
   minio_access_key = var.minio_user
   minio_secret_key = var.minio_password
   minio_bucket     = module.storage.bucket_name
   minio_public_url = "http://localhost:${var.minio_api_port}"
-
-  depends_on = [module.db, module.storage]
 }
 
-# 5. Módulo de Observabilidad y Alertas (Red interna aislada + Grafana + Discord)
+# 5. Observabilidad centralizada (cAdvisor, Prometheus, Grafana, Loki, Alloy, Alertmanager)
+# Solo se despliega cuando enable_monitoring = true (PRO), pero vigila DEV y PRO a la vez.
 module "monitoring" {
   source              = "./modules/monitoring"
   environment         = local.env
